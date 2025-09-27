@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Nutricare Image Generator</title>
+    <!-- Load Tailwind CSS CDN for styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        'primary-diet': '#10b981', // Emerald green
+                        'primary-dark': '#047857',
+                        'secondary-gray': '#e5e7eb',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f0fdfa;
+            min-height: 100vh;
+        }
+        .container-shadow {
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1), 0 10px 10px -5px rgba(0, 0, 0, 0.04);
+        }
+    </style>
+</head>
+<body class="flex flex-col items-center justify-center p-4">
+
+    <div class="w-full max-w-4xl bg-white container-shadow rounded-2xl p-6 md:p-10 my-8 border border-gray-100">
+        <header class="text-center mb-8 border-b pb-4">
+            <h1 class="text-3xl font-bold text-primary-dark">Social Media Image Generator</h1>
+            <p class="text-gray-600 mt-2">Generate a 1200x630 banner for your **Nutricare Wellness** health assessment post.</p>
+        </header>
+
+        <!-- Image Display Area -->
+        <div id="image-output" class="mb-8 p-4 bg-secondary-gray rounded-xl text-center flex justify-center items-center overflow-hidden min-h-[300px]">
+            <p id="placeholder" class="text-gray-500 font-medium">Your generated 16:9 image will appear here.</p>
+            <img id="generated-image" src="" alt="Generated Open Graph Image" class="hidden w-full h-auto rounded-lg shadow-xl max-w-[1200px]" style="aspect-ratio: 1200/630;">
+        </div>
+
+        <!-- Generation Controls -->
+        <div class="space-y-4">
+            <h2 class="text-xl font-semibold text-gray-800">1. Image Prompt</h2>
+            <p class="text-sm text-gray-500">The prompt defines the image content, optimized for the Nutricare brand.</p>
+            
+            <textarea id="prompt-input" rows="3" class="w-full p-3 border border-gray-300 rounded-lg focus:ring-primary-diet focus:border-primary-diet resize-none bg-gray-50" readonly>A modern, clean graphic design banner (16:9 ratio, 1200x630) for 'Nutricare Wellness'. It features a professional, light green/emerald color palette. Bold, clear text should read: 'FREE 60-Second Health Assessment'. Incorporate subtle, abstract vector graphics symbolizing health data, a heartbeat line, and wellness, with a strong focus on trust and speed. Professional digital art style.</textarea>
+            
+            <button onclick="generateImage()" id="generate-button" class="w-full py-3 px-4 bg-primary-diet text-white font-semibold rounded-lg shadow-md hover:bg-primary-dark transition duration-200 focus:outline-none focus:ring-2 focus:ring-primary-diet focus:ring-offset-2 flex items-center justify-center disabled:opacity-50" disabled>
+                <span id="button-text">Generate Branded Image</span>
+                <svg id="loading-spinner" class="animate-spin -ml-1 mr-3 h-5 w-5 text-white hidden" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                    <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                    <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+                </svg>
+            </button>
+            
+            <p id="status-message" class="text-sm text-center text-red-500 hidden mt-4">Error: Failed to generate image.</p>
+        </div>
+    </div>
+
+    <!-- API Logic -->
+    <script>
+        const apiKey = ""; // API key is provided by the canvas environment
+        const apiUrl = "https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key=" + apiKey;
+        
+        const promptInput = document.getElementById('prompt-input');
+        const generateButton = document.getElementById('generate-button');
+        const imageOutput = document.getElementById('image-output');
+        const generatedImage = document.getElementById('generated-image');
+        const placeholder = document.getElementById('placeholder');
+        const statusMessage = document.getElementById('status-message');
+        const buttonText = document.getElementById('button-text');
+        const loadingSpinner = document.getElementById('loading-spinner');
+
+        // Enable button once script loads
+        generateButton.disabled = false;
+
+        // Utility function for exponential backoff retry logic
+        async function fetchWithRetry(url, options, maxRetries = 5) {
+            for (let i = 0; i < maxRetries; i++) {
+                try {
+                    const response = await fetch(url, options);
+                    if (!response.ok) {
+                        // Throw error to trigger retry logic for server errors
+                        throw new Error(`HTTP error! status: ${response.status}`);
+                    }
+                    return response;
+                } catch (error) {
+                    if (i === maxRetries - 1) {
+                        throw error; // Last retry failed
+                    }
+                    const delay = Math.pow(2, i) * 1000 + Math.random() * 1000;
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                }
+            }
+        }
+
+        async function generateImage() {
+            const prompt = promptInput.value;
+            
+            // UI State: Loading
+            generateButton.disabled = true;
+            buttonText.textContent = 'Generating... (up to 30s)';
+            loadingSpinner.classList.remove('hidden');
+            statusMessage.classList.add('hidden');
+            placeholder.classList.add('hidden');
+            generatedImage.classList.add('hidden');
+            imageOutput.innerHTML = '<div id="loading-message" class="text-primary-diet font-semibold p-4">Generating image, please wait...</div>';
+
+            const payload = { 
+                instances: [{ prompt: prompt }], 
+                parameters: { 
+                    sampleCount: 1, 
+                    aspectRatio: "16:9" // Standard Facebook Open Graph size ratio
+                } 
+            };
+            
+            try {
+                const response = await fetchWithRetry(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                const result = await response.json();
+
+                if (result.predictions && result.predictions.length > 0 && result.predictions[0].bytesBase64Encoded) {
+                    const base64Data = result.predictions[0].bytesBase64Encoded;
+                    const imageUrl = `data:image/png;base64,${base64Data}`;
+                    
+                    // UI State: Success
+                    imageOutput.innerHTML = ''; // Clear loading message
+                    generatedImage.src = imageUrl;
+                    generatedImage.classList.remove('hidden');
+                    imageOutput.appendChild(generatedImage);
+                    
+                    // Display success message and advise on next steps
+                    statusMessage.textContent = 'Image generated successfully! Right-click to save and host it.';
+                    statusMessage.classList.remove('hidden');
+                    statusMessage.classList.remove('text-red-500');
+                    statusMessage.classList.add('text-primary-dark');
+
+                } else {
+                    // UI State: API success but no image data
+                    throw new Error('API response successful, but no image data found.');
+                }
+            } catch (error) {
+                console.error("Image generation failed:", error);
+                // UI State: Failure
+                imageOutput.innerHTML = '<p class="text-red-500 font-medium">Image generation failed. Please try again or adjust the prompt.</p>';
+                statusMessage.textContent = 'Error: Image generation failed. Check the console for details.';
+                statusMessage.classList.remove('hidden');
+                statusMessage.classList.add('text-red-500');
+            } finally {
+                // UI State: Reset controls
+                generateButton.disabled = false;
+                buttonText.textContent = 'Generate Branded Image';
+                loadingSpinner.classList.add('hidden');
+            }
+        }
+    </script>
+</body>
+</html>
